@@ -15,6 +15,10 @@
     view: "create",
     sort: "newest",
     toastTimer: null,
+    jobs: [],
+    monitors: new Set(),
+    config: null,
+    editSongId: null,
   };
 
   function readCollections() {
@@ -170,7 +174,9 @@
         <span class="track-duration">${escapeHtml(song.durationText || "—")}</span>
         <div class="track-actions">
           <button class="icon-button ${song.favorite ? "favorited" : ""}" data-favorite="${escapeHtml(song.id)}" aria-label="${song.favorite ? "Remove from" : "Add to"} favorites">${song.favorite ? "♥" : "♡"}</button>
-        <button class="icon-button" data-organize="${escapeHtml(song.id)}" aria-label="Add ${escapeHtml(song.title)} to a collection">▦</button>
+          <button class="icon-button" data-organize="${escapeHtml(song.id)}" aria-label="Add ${escapeHtml(song.title)} to a collection">▦</button>
+          <button class="icon-button" data-edit="${escapeHtml(song.id)}" aria-label="Edit ${escapeHtml(song.title)} with ACE-Step">✧</button>
+          <button class="icon-button" data-master="${escapeHtml(song.id)}" aria-label="Master ${escapeHtml(song.title)} with FFmpeg" ${state.config?.mastering?.available ? "" : "disabled"}>♬</button>
           <button class="icon-button" data-download="${escapeHtml(song.id)}" aria-label="Download ${escapeHtml(song.title)}">↓</button>
           <button class="icon-button" data-delete="${escapeHtml(song.id)}" aria-label="Delete ${escapeHtml(song.title)}">×</button>
         </div>
@@ -178,6 +184,17 @@
     const noSongs = tracks.length === 0;
     document.getElementById("empty-library").hidden = !noSongs;
     container.hidden = noSongs;
+  }
+
+  function renderJobs() {
+    const container = document.getElementById("job-list");
+    const visibleJobs = state.jobs.filter((job) => ["queued", "running", "failed"].includes(job.status)).slice(0, 5);
+    container.innerHTML = visibleJobs.map((job) => `
+      <div class="job-item" data-status="${escapeHtml(job.status)}">
+        <span class="job-state"></span>
+        <span class="job-copy"><strong>${escapeHtml(job.status === "queued" ? `Queued · position ${job.queuePosition || "…"}` : job.status === "running" ? "Generating" : "Generation failed")}</strong><small>${escapeHtml(job.message)}</small></span>
+        ${["queued", "running"].includes(job.status) ? `<button class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">Cancel</button>` : ""}
+      </div>`).join("");
   }
 
   function renderCollections() {
@@ -322,7 +339,10 @@
 
   async function fetchAudio(audioInfo) {
     if (audioInfo.blob) return audioInfo.blob;
-    const response = await fetch(`/api/audio?url=${encodeURIComponent(audioInfo.audioUrl)}`);
+    const audioUrl = audioInfo.audioUrl.startsWith("/")
+      ? audioInfo.audioUrl
+      : `/api/audio?url=${encodeURIComponent(audioInfo.audioUrl)}`;
+    const response = await fetch(audioUrl);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || "Could not download generated audio.");
@@ -330,70 +350,313 @@
     return response.blob();
   }
 
-  async function generate() {
-    const prompt = document.getElementById("song-prompt").value.trim();
-    if (!prompt) {
-      setStatus("Add a description before creating a song.", true);
-      document.getElementById("song-prompt").focus();
-      return;
-    }
-    const button = document.getElementById("generate-button");
-    button.disabled = true;
-    button.querySelector("span:nth-child(2)").textContent = "Creating...";
-    setStatus("Sending your song idea to the configured provider…");
+  async function loadEngineConfig() {
     try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt,
-          title: document.getElementById("song-title").value.trim(),
-          style: document.getElementById("song-style").value.trim(),
-          lyrics: document.getElementById("song-lyrics").value.trim(),
-          instrumental: document.getElementById("instrumental").checked,
-          versions: Number(document.getElementById("versions").value),
-          model: document.getElementById("model").value,
-        }),
-      });
+      const response = await fetch("/api/config");
+      const config = await response.json();
+      if (!response.ok) throw new Error(config.error || "Could not read engine configuration.");
+      state.config = config;
+      const falOption = document.querySelector('#music-provider option[value="fal"]');
+      falOption.disabled = !config.music.fal.enabled;
+      falOption.textContent = config.music.fal.enabled ? "fal · Paid backup (enabled)" : "fal · Paid backup (locked)";
+      document.getElementById("provider-note").textContent = config.music.fal.enabled
+        ? "ACE-Step is primary. fal is paid and only used when selected."
+        : "Queue waits for remote GPU capacity. No paid fallback.";
+      const engineStatus = document.getElementById("engine-status");
+      const details = [
+        `ACE-Step 1.5: ${config.music.aceStep.ready ? "configured" : "not configured"}`,
+        `Songwriting model: ${config.songwriting.ready ? config.songwriting.model : "not configured"}`,
+        `FFmpeg mastering: ${config.mastering.available ? "available" : "not installed"}`,
+        `Remote queue: ${config.queue.pending} waiting · one worker`,
+      ];
+      engineStatus.textContent = details.join(" · ");
+      engineStatus.classList.toggle("ready", config.music.aceStep.ready);
+      engineStatus.classList.toggle("error", !config.music.aceStep.ready);
+      renderLibrary();
+    } catch (error) {
+      document.getElementById("engine-status").textContent = error.message;
+      document.getElementById("engine-status").classList.add("error");
+    }
+  }
+
+  async function refreshJobs() {
+    try {
+      const response = await fetch("/api/jobs");
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Song generation failed.");
-      const entries = Array.isArray(result.tracks) ? result.tracks : [result];
-      let saved = 0;
-      for (const entry of entries) {
-        const audioInfo = audioFromResult(entry);
-        if (!audioInfo) continue;
-        const audioBlob = await fetchAudio(audioInfo);
-        const title = entry.title || document.getElementById("song-title").value.trim() || `Untitled ${saved + 1}`;
-        await storeSong({
-          id: makeId(),
-          title,
-          style: entry.style || document.getElementById("song-style").value.trim(),
-          prompt,
-          createdAt: new Date().toISOString(),
-          source: "generated",
-          favorite: false,
-          durationText: "",
-          fileExtension: audioBlob.type.includes("wav") ? "wav" : audioBlob.type.includes("ogg") ? "ogg" : "mp3",
-          audioBlob,
-        });
-        saved += 1;
+      if (!response.ok) throw new Error(result.error || "Could not load queued jobs.");
+      state.jobs = result;
+      renderJobs();
+      for (const job of result) {
+        if (["queued", "running"].includes(job.status)) monitorJob(job.id);
+        else if (job.status === "completed" && (!job.outputsReleased || job.result?.tracks?.some((_, index) =>
+          !state.songs.some((song) => song.jobId === job.id && song.jobTrackIndex === index)))) {
+          await saveJobTracks(job);
+        }
       }
-      if (!saved) {
-        const taskId = result.id || result.taskId || result.task_id;
-        throw new Error(taskId
-          ? `The provider accepted the request (task ${taskId}) but returned no audio. This app needs an adapter for its asynchronous task API.`
-          : "The provider response did not contain audio. Expected tracks[] or audioUrl/audio_url/audioBase64.");
-      }
-      await refreshSongs();
+    } catch (error) {
+      setStatus(error.message, true);
+    }
+  }
+
+  async function saveJobTracks(job) {
+    const entries = job.result?.tracks || [];
+    let saved = 0;
+    for (const [trackIndex, entry] of entries.entries()) {
+      if (state.songs.some((song) => song.jobId === job.id && song.jobTrackIndex === trackIndex)) continue;
+      const audioInfo = audioFromResult(entry);
+      if (!audioInfo) continue;
+      const audioBlob = await fetchAudio(audioInfo);
+      const song = {
+        id: makeId(),
+        title: entry.title || `MusicNow ${saved + 1}`,
+        style: entry.style || "",
+        prompt: job.task === "vocal-removal" ? "ACE-Step vocal removal" : job.task === "instrumental-removal" ? "ACE-Step vocal extraction" : "ACE-Step 1.5",
+        createdAt: new Date().toISOString(),
+        source: "generated",
+        provider: job.provider,
+        jobId: job.id,
+        jobTrackIndex: trackIndex,
+        favorite: false,
+        durationText: "",
+        fileExtension: audioBlob.type.includes("wav") ? "wav" : audioBlob.type.includes("ogg") ? "ogg" : "mp3",
+        audioBlob,
+      };
+      await storeSong(song);
+      state.songs.push(song);
+      saved += 1;
+    }
+    await refreshSongs();
+    const acknowledgement = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/ack`, { method: "POST" });
+    if (!acknowledgement.ok) {
+      const error = await acknowledgement.json().catch(() => ({}));
+      throw new Error(error.error || "Songs were saved, but generated server copies could not be cleaned up.");
+    }
+    if (saved) {
       setStatus(`${saved} ${saved === 1 ? "song is" : "songs are"} saved in your local library.`);
       showToast(`${saved} ${saved === 1 ? "song" : "songs"} saved on this device.`);
       const newest = byNewest(state.songs)[0];
       if (newest) await playSong(newest);
+    }
+  }
+
+  async function monitorJob(jobId) {
+    if (state.monitors.has(jobId)) return;
+    state.monitors.add(jobId);
+    let saved = false;
+    try {
+      while (true) {
+        const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+        const job = await response.json();
+        if (!response.ok) throw new Error(job.error || "Could not check the generation queue.");
+        const index = state.jobs.findIndex((item) => item.id === job.id);
+        if (index >= 0) state.jobs[index] = job;
+        else state.jobs.unshift(job);
+        renderJobs();
+        if (job.status === "completed") {
+          if (!saved) {
+            saved = true;
+            await saveJobTracks(job);
+          }
+          break;
+        }
+        if (job.status === "failed" || job.status === "cancelled") {
+          if (job.status === "failed") setStatus(job.message, true);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+    } catch (error) {
+      setStatus(error.message, true);
+    } finally {
+      state.monitors.delete(jobId);
+    }
+  }
+
+  async function submitJob(payload) {
+    const response = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const job = await response.json();
+    if (!response.ok) throw new Error(job.error || "Could not add the request to the queue.");
+    state.jobs.unshift(job);
+    renderJobs();
+    setStatus(`Added to the remote GPU queue${job.queuePosition ? ` at position ${job.queuePosition}` : ""}. It will wait rather than switch to paid capacity.`);
+    void monitorJob(job.id);
+  }
+
+  async function generate() {
+    const prompt = document.getElementById("song-prompt").value.trim();
+    const lyrics = document.getElementById("song-lyrics").value.trim();
+    if (!prompt && !lyrics) {
+      setStatus("Add a description or lyrics before creating a song.", true);
+      document.getElementById("song-prompt").focus();
+      return;
+    }
+    if (document.getElementById("music-task").value === "lyrics-to-music" && !lyrics) {
+      setStatus("Add lyrics or use the Write lyrics action before creating from lyrics.", true);
+      document.getElementById("lyrics-toggle").click();
+      document.getElementById("song-lyrics").focus();
+      return;
+    }
+    const button = document.getElementById("generate-button");
+    button.disabled = true;
+    button.querySelector("span:nth-child(2)").textContent = "Queueing…";
+    try {
+      let task = document.getElementById("music-task").value;
+      if (document.getElementById("instrumental").checked) task = "instrumental";
+      else if (task === "text-to-music" && lyrics) task = "lyrics-to-music";
+      await submitJob({
+        provider: document.getElementById("music-provider").value,
+        task,
+        prompt,
+        title: document.getElementById("song-title").value.trim(),
+        style: document.getElementById("song-style").value.trim(),
+        lyrics,
+        instrumental: document.getElementById("instrumental").checked || task === "instrumental",
+        versions: Number(document.getElementById("versions").value),
+        model: document.getElementById("model").value,
+      });
     } catch (error) {
       setStatus(error.message, true);
     } finally {
       button.disabled = false;
       button.querySelector("span:nth-child(2)").textContent = "Create song";
+    }
+  }
+
+  async function writeLyrics() {
+    const button = document.getElementById("write-lyrics");
+    const status = document.getElementById("lyrics-status");
+    button.disabled = true;
+    status.textContent = "Asking your configured songwriting model…";
+    try {
+      const response = await fetch("/api/lyrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: document.getElementById("song-prompt").value.trim(),
+          theme: document.getElementById("song-title").value.trim(),
+          style: document.getElementById("song-style").value.trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not write lyrics.");
+      document.getElementById("song-lyrics").value = result.lyrics;
+      document.getElementById("song-lyrics").dispatchEvent(new Event("input"));
+      status.classList.remove("error");
+      status.textContent = `Lyrics written with ${state.config?.songwriting?.model || "your configured model"}. Edit them however you like.`;
+      if (document.getElementById("lyrics-panel").hidden) document.getElementById("lyrics-toggle").click();
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add("error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function blobToBase64(blob) {
+    return blob.arrayBuffer().then((buffer) => {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      return btoa(binary);
+    });
+  }
+
+  function openEditDialog(id) {
+    const song = state.songs.find((item) => item.id === id);
+    if (!song?.audioBlob) {
+      showToast("This song has no local audio to edit.", true);
+      return;
+    }
+    if (song.audioBlob.size > 20 * 1024 * 1024) {
+      showToast("ACE-Step editing supports source files up to 20 MB.", true);
+      return;
+    }
+    state.editSongId = id;
+    document.getElementById("edit-source-title").textContent = `Source: ${song.title}. The audio will be sent to your configured ACE-Step worker.`;
+    document.getElementById("edit-prompt").value = "";
+    document.getElementById("edit-dialog").showModal();
+  }
+
+  async function submitEdit() {
+    const song = state.songs.find((item) => item.id === state.editSongId);
+    if (!song?.audioBlob) return;
+    const button = document.getElementById("submit-edit");
+    button.disabled = true;
+    button.textContent = "Adding…";
+    try {
+      const sourceAudioBase64 = await blobToBase64(song.audioBlob);
+      await submitJob({
+        provider: "ace-step",
+        task: document.getElementById("edit-task").value,
+        prompt: document.getElementById("edit-prompt").value.trim(),
+        title: `${song.title} (edited)`,
+        style: song.style,
+        sourceAudioBase64,
+        sourceAudioType: song.audioBlob.type || "audio/mpeg",
+      });
+      document.getElementById("edit-dialog").close();
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Add to queue";
+    }
+  }
+
+  async function masterSong(id) {
+    const song = state.songs.find((item) => item.id === id);
+    if (!song?.audioBlob) return;
+    if (!state.config?.mastering?.available) {
+      showToast("Install FFmpeg on the MusicNow host to enable mastering.", true);
+      return;
+    }
+    showToast(`Mastering “${song.title}” with FFmpeg…`);
+    try {
+      const response = await fetch("/api/master?preset=streaming", {
+        method: "POST",
+        headers: { "Content-Type": song.audioBlob.type || "application/octet-stream" },
+        body: song.audioBlob,
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || "FFmpeg mastering failed.");
+      }
+      const mastered = await response.blob();
+      const newSong = {
+        ...song,
+        id: makeId(),
+        title: `${song.title} (Mastered)`,
+        source: "mastered",
+        createdAt: new Date().toISOString(),
+        durationText: "",
+        fileExtension: "mp3",
+        audioBlob: mastered,
+      };
+      await storeSong(newSong);
+      await refreshSongs();
+      await playSong(newSong);
+      showToast("Mastered copy saved in your local library.");
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  }
+
+  async function cancelJob(jobId) {
+    try {
+      const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not cancel this job.");
+      const index = state.jobs.findIndex((job) => job.id === jobId);
+      if (index >= 0) state.jobs[index] = result;
+      renderJobs();
+    } catch (error) {
+      showToast(error.message, true);
     }
   }
 
@@ -441,6 +704,12 @@
       if (favoriteButton) { await toggleFavorite(favoriteButton.dataset.favorite); return; }
       const organizeButton = event.target.closest("[data-organize]");
       if (organizeButton) { openOrganizeDialog(organizeButton.dataset.organize); return; }
+      const editButton = event.target.closest("[data-edit]");
+      if (editButton) { openEditDialog(editButton.dataset.edit); return; }
+      const masterButton = event.target.closest("[data-master]");
+      if (masterButton) { await masterSong(masterButton.dataset.master); return; }
+      const cancelButton = event.target.closest("[data-cancel-job]");
+      if (cancelButton) { await cancelJob(cancelButton.dataset.cancelJob); return; }
       const deleteButton = event.target.closest("[data-delete]");
       if (deleteButton) { await deleteSong(deleteButton.dataset.delete); return; }
       const downloadButton = event.target.closest("[data-download]");
@@ -464,6 +733,8 @@
       document.getElementById("song-prompt").focus();
     });
     document.getElementById("generate-button").addEventListener("click", generate);
+    document.getElementById("write-lyrics").addEventListener("click", writeLyrics);
+    document.getElementById("submit-edit").addEventListener("click", submitEdit);
     document.getElementById("prompt-count").textContent = "0 / 4000";
     document.getElementById("song-prompt").addEventListener("input", (event) => {
       document.getElementById("prompt-count").textContent = `${event.target.value.length} / 4000`;
@@ -496,8 +767,11 @@
       document.getElementById("instrumental").checked = false;
       document.getElementById("versions").value = "1";
       document.getElementById("model").value = "";
+      document.getElementById("music-task").value = "text-to-music";
+      document.getElementById("music-provider").value = "ace-step";
       document.querySelectorAll(".style-chip").forEach((chip) => chip.classList.remove("selected"));
       document.getElementById("lyrics-count").textContent = "0 / 8000";
+      document.getElementById("lyrics-status").textContent = "";
     });
     document.getElementById("import-button").addEventListener("click", () => document.getElementById("audio-upload").click());
     document.getElementById("library-import").addEventListener("click", () => document.getElementById("audio-upload").click());
@@ -609,6 +883,7 @@
     audio.volume = 0.8;
     setupEvents();
     renderCollections();
-    await refreshSongs();
+    await Promise.all([refreshSongs(), loadEngineConfig()]);
+    await refreshJobs();
   });
 })();

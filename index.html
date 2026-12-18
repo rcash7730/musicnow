@@ -93,7 +93,8 @@
                 <div class="lyrics-panel" id="lyrics-panel" hidden>
                   <label class="sr-only" for="song-lyrics">Your lyrics</label>
                   <textarea id="song-lyrics" maxlength="8000" placeholder="[Verse 1]&#10;Write your lyrics here..."></textarea>
-                  <div class="lyrics-count" id="lyrics-count">0 / 8000</div>
+                  <div class="lyrics-tools"><span class="lyrics-count" id="lyrics-count">0 / 8000</span><button type="button" class="button button-outline" id="write-lyrics">✧&nbsp; Write lyrics</button></div>
+                  <div class="lyrics-status" id="lyrics-status" role="status" aria-live="polite"></div>
                 </div>
               </div>
 
@@ -104,10 +105,16 @@
                   <label class="option-box"><span class="option-symbol">◉</span><span class="option-copy"><strong>Variations</strong><small>Generate multiple takes</small></span><select id="versions" aria-label="Number of variations"><option value="1">1 take</option><option value="2">2 takes</option><option value="3">3 takes</option><option value="4">4 takes</option></select></label>
                   <label class="option-box"><span class="option-symbol">✧</span><span class="option-copy"><strong>Model</strong><small>Generation quality</small></span><select id="model" aria-label="Generation model"><option value="">Default</option><option value="high-quality">High quality</option><option value="fast">Fast</option></select></label>
                 </div>
+                <div class="provider-options">
+                  <label class="provider-field"><span>Music engine</span><select id="music-provider" aria-label="Music generation engine"><option value="ace-step">ACE-Step 1.5 · Open model</option><option value="fal" disabled>fal · Paid backup (locked)</option></select><small id="provider-note">Queue waits for remote GPU capacity. No paid fallback.</small></label>
+                  <label class="provider-field"><span>Music task</span><select id="music-task" aria-label="Music task"><option value="text-to-music">Create a song</option><option value="lyrics-to-music">Create from lyrics</option><option value="instrumental">Instrumental only</option></select><small>Use the Edit action in your library for audio transformations.</small></label>
+                </div>
+                <div class="engine-status" id="engine-status" role="status" aria-live="polite">Checking configured engines…</div>
               </div>
 
               <div class="generate-row"><span class="generation-note"><span class="spark">✦</span> Your music is saved only on this device</span><button class="button button-primary" id="generate-button"><span class="generate-icon">✧</span><span>Create song</span><span class="button-arrow">→</span></button></div>
               <div class="generation-status" id="generation-status" role="status" aria-live="polite"></div>
+              <div class="job-list" id="job-list" aria-live="polite"></div>
             </section>
 
             <aside class="right-rail">
@@ -147,8 +154,11 @@
     <dialog id="organize-dialog" class="modal">
       <form method="dialog" id="organize-form"><div class="modal-top"><span class="modal-icon">▦</span><button class="icon-button" aria-label="Close">×</button></div><h2>Add to collections</h2><p>Choose where to keep this song.</p><div id="organize-choices" class="organize-choices"></div><div class="modal-actions"><button class="button button-outline" value="cancel">Cancel</button><button class="button button-primary" id="save-organize">Save</button></div></form>
     </dialog>
+    <dialog id="edit-dialog" class="modal">
+      <form method="dialog" id="edit-form"><div class="modal-top"><span class="modal-icon">✧</span><button class="icon-button" aria-label="Close">×</button></div><h2>Edit with ACE-Step</h2><p id="edit-source-title">Choose an audio transformation. The selected track is sent to your configured ACE-Step worker.</p><label for="edit-task">Edit operation</label><select id="edit-task"><option value="vocal-removal">Remove vocals (instrumental stem)</option><option value="instrumental-removal">Extract vocals</option><option value="cover">Cover / reinterpret</option><option value="extend">Extend the track</option><option value="remix">Remix</option></select><label for="edit-prompt" class="edit-prompt-label">Direction (optional)</label><textarea id="edit-prompt" maxlength="2000" placeholder="Describe the change you want…"></textarea><div class="modal-actions"><button class="button button-outline" value="cancel">Cancel</button><button type="button" class="button button-primary" id="submit-edit">Add to queue</button></div></form>
+    </dialog>
     <dialog id="about-dialog" class="modal">
-      <form method="dialog"><div class="modal-top"><span class="modal-icon">⌂</span><button class="icon-button" aria-label="Close">×</button></div><h2>Your local studio</h2><p>Your imported and generated audio is stored in this browser's IndexedDB. MusicNow does not upload your library. Generation requests are sent only to the API endpoint you configure on your own server.</p><div class="modal-actions"><button class="button button-primary">Got it</button></div></form>
+      <form method="dialog"><div class="modal-top"><span class="modal-icon">⌂</span><button class="icon-button" aria-label="Close">×</button></div><h2>Your local studio</h2><p>Your library stays in this browser. Generation prompts go to the provider you configure. Audio editing sends only the selected track to your configured ACE-Step worker; FFmpeg mastering sends it to this MusicNow server. Nothing is published or shared by default.</p><div class="modal-actions"><button class="button button-primary">Got it</button></div></form>
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
