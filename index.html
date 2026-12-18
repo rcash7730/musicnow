@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10110f">
+    <meta name="description" content="Make and keep your music in one local-first studio.">
+    <title>MusicNow — Make something that moves</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#" data-view="create" aria-label="MusicNow home">
+          <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+          <span>musicnow</span>
+        </a>
+        <button class="new-song-button" id="new-song"><span>＋</span> New song <kbd>N</kbd></button>
+
+        <p class="nav-label">WORKSPACE</p>
+        <nav class="main-nav" aria-label="Workspace">
+          <button class="nav-item active" data-view="create"><span class="nav-icon">✳</span>Create</button>
+          <button class="nav-item" data-view="library"><span class="nav-icon">▤</span>My library<span class="nav-count" id="library-count">0</span></button>
+          <button class="nav-item" data-view="favorites"><span class="nav-icon">♡</span>Favorites</button>
+        </nav>
+
+        <div class="sidebar-rule"></div>
+        <div class="sidebar-section-heading">
+          <p class="nav-label">YOUR COLLECTIONS</p>
+          <button id="add-collection" class="icon-button subtle" aria-label="Create collection" title="Create collection">＋</button>
+        </div>
+        <div id="collection-list" class="collection-list"></div>
+        <div class="sidebar-bottom">
+          <div class="storage-card">
+            <div class="storage-icon">⌂</div>
+            <div><strong>Saved on this device</strong><span>Your tracks stay yours.</span></div>
+            <span class="status-dot"></span>
+          </div>
+          <button class="profile-button" id="about-button">
+            <span class="avatar">M</span><span><strong>My studio</strong><small>Local workspace</small></span><span class="profile-more">···</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <button class="icon-button mobile-menu" id="menu-button" aria-label="Open menu">☰</button>
+          <div class="breadcrumb"><span>Workspace</span><span class="crumb-divider">/</span><strong id="page-title">Create</strong></div>
+          <div class="topbar-actions">
+            <div class="local-indicator"><span class="status-dot"></span> Local storage</div>
+            <button id="import-button" class="button button-outline"><span>↑</span> Import audio</button>
+            <input id="audio-upload" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden multiple>
+          </div>
+        </header>
+
+        <section class="view active" id="create-view">
+          <div class="create-layout">
+            <section class="studio-column">
+              <div class="page-intro">
+                <div class="eyebrow"><span class="spark">✳</span> YOUR PERSONAL MUSIC STUDIO</div>
+                <h1>Make something<br><span>that moves.</span></h1>
+                <p>Start with a feeling, a story, a sound. Make it yours.</p>
+              </div>
+
+              <div class="create-card">
+                <div class="card-heading"><div><span class="step-number">01</span><h2>Describe your song</h2></div><span class="private-badge"><span>⌂</span> Private creation</span></div>
+                <label class="sr-only" for="song-prompt">Describe the song you want</label>
+                <textarea id="song-prompt" maxlength="4000" placeholder="A late-night drive through the city after rain, neon reflections on the windows. Dreamy synths, a steady beat, and the feeling that anything could happen..."></textarea>
+                <div class="prompt-footer"><span id="prompt-count">0 / 4000</span><button class="text-button" id="surprise-button">✦ Surprise me</button></div>
+
+                <div class="field-divider"></div>
+                <div class="field-row">
+                  <label for="song-title">Song title <span class="optional">OPTIONAL</span></label>
+                  <input id="song-title" type="text" maxlength="120" placeholder="Give your song a name">
+                </div>
+                <div class="field-row style-row">
+                  <label for="song-style">Style &amp; mood</label>
+                  <input id="song-style" type="text" maxlength="500" placeholder="e.g. indie pop, warm, nostalgic">
+                </div>
+                <div class="style-chips" aria-label="Suggested styles">
+                  <button class="style-chip" data-style="Indie pop">Indie pop <span>＋</span></button>
+                  <button class="style-chip" data-style="Cinematic">Cinematic <span>＋</span></button>
+                  <button class="style-chip" data-style="Lo-fi">Lo-fi <span>＋</span></button>
+                  <button class="style-chip" data-style="Dreamy">Dreamy <span>＋</span></button>
+                  <button class="style-chip" data-style="Acoustic">Acoustic <span>＋</span></button>
+                </div>
+
+                <button class="lyrics-toggle" id="lyrics-toggle" aria-expanded="false">
+                  <span class="lyrics-icon">≋</span><span><strong>Add your own lyrics</strong><small>Optional · or leave blank for generated lyrics</small></span><span class="chevron">⌄</span>
+                </button>
+                <div class="lyrics-panel" id="lyrics-panel" hidden>
+                  <label class="sr-only" for="song-lyrics">Your lyrics</label>
+                  <textarea id="song-lyrics" maxlength="8000" placeholder="[Verse 1]&#10;Write your lyrics here..."></textarea>
+                  <div class="lyrics-count" id="lyrics-count">0 / 8000</div>
+                </div>
+              </div>
+
+              <div class="options-card">
+                <div class="card-heading"><div><span class="step-number">02</span><h2>Make it yours</h2></div><button class="text-button" id="reset-options">Reset</button></div>
+                <div class="options-grid">
+                  <label class="option-box"><span class="option-symbol">♫</span><span class="option-copy"><strong>Instrumental</strong><small>No vocals, just music</small></span><span class="switch"><input type="checkbox" id="instrumental"><span class="switch-track"></span></span></label>
+                  <label class="option-box"><span class="option-symbol">◉</span><span class="option-copy"><strong>Variations</strong><small>Generate multiple takes</small></span><select id="versions" aria-label="Number of variations"><option value="1">1 take</option><option value="2">2 takes</option><option value="3">3 takes</option><option value="4">4 takes</option></select></label>
+                  <label class="option-box"><span class="option-symbol">✧</span><span class="option-copy"><strong>Model</strong><small>Generation quality</small></span><select id="model" aria-label="Generation model"><option value="">Default</option><option value="high-quality">High quality</option><option value="fast">Fast</option></select></label>
+                </div>
+              </div>
+
+              <div class="generate-row"><span class="generation-note"><span class="spark">✦</span> Your music is saved only on this device</span><button class="button button-primary" id="generate-button"><span class="generate-icon">✧</span><span>Create song</span><span class="button-arrow">→</span></button></div>
+              <div class="generation-status" id="generation-status" role="status" aria-live="polite"></div>
+            </section>
+
+            <aside class="right-rail">
+              <div class="rail-note"><div class="rail-note-icon">✳</div><div class="rail-eyebrow">A LITTLE INSPIRATION</div><h3>Every great song<br>starts somewhere.</h3><p>Get specific. Add a scene, a feeling, an instrument, or a moment you want to capture.</p><button class="text-button" id="prompt-tip">Give me an idea <span>→</span></button></div>
+              <div class="recent-card"><div class="recent-heading"><h3>Recently created</h3><button class="text-button" data-view="library">View all <span>→</span></button></div><div id="recent-list" class="recent-list"></div></div>
+              <div class="privacy-note"><span>⌂</span><p><strong>Your songs, your space.</strong><br>Nothing is uploaded to a library or shared publicly.</p></div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view library-view" id="library-view">
+          <div class="library-heading"><div><div class="eyebrow"><span class="spark">▤</span> YOUR MUSIC, ALL IN ONE PLACE</div><h1 id="library-title">My library</h1><p id="library-subtitle">A little world of your own making.</p></div><button class="button button-outline" id="library-import">↑&nbsp; Import audio</button></div>
+          <div class="library-toolbar"><div class="search-wrap"><span>⌕</span><input id="library-search" type="search" placeholder="Search your songs..." aria-label="Search songs"></div>          <div class="filter-group"><button class="filter-button active" data-sort="newest">Recently added <span>⌄</span></button></div></div>
+          <div class="track-list" id="track-list"></div>
+          <div class="empty-state" id="empty-library" hidden><div class="empty-art"><span>♫</span></div><h2>Your next favorite is waiting.</h2><p>Create a song or import audio to start your library.</p><button class="button button-primary" data-view="create">Create a song <span>→</span></button></div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="player-bar" id="player-bar">
+      <div class="now-playing">
+        <div class="track-art" id="player-art"><span>♫</span></div>
+        <div class="now-playing-copy"><strong id="player-title">Nothing playing yet</strong><span id="player-subtitle">Pick a song from your library</span></div>
+        <button class="icon-button player-like" id="player-like" aria-label="Add to favorites" title="Add to favorites">♡</button>
+      </div>
+      <div class="player-center">
+        <div class="player-controls"><button class="icon-button" id="previous-button" aria-label="Previous track">|◀</button><button class="play-button" id="play-button" aria-label="Play">▶</button><button class="icon-button" id="next-button" aria-label="Next track">▶|</button></div>
+        <div class="timeline"><span id="current-time">0:00</span><input type="range" id="seek-bar" min="0" max="100" value="0" aria-label="Seek"><span id="duration-time">0:00</span></div>
+      </div>
+      <div class="player-extra"><button class="icon-button" id="volume-button" aria-label="Mute">◖</button><input type="range" id="volume-bar" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"><button class="icon-button" id="download-button" aria-label="Download current song" title="Download">↓</button></div>
+      <audio id="audio-player" preload="metadata"></audio>
+    </footer>
+
+    <dialog id="collection-dialog" class="modal">
+      <form method="dialog" id="collection-form"><div class="modal-top"><span class="modal-icon">▦</span><button class="icon-button" aria-label="Close">×</button></div><h2>New collection</h2><p>Keep related songs together.</p><label for="collection-name">Collection name</label><input id="collection-name" maxlength="50" placeholder="e.g. Sunday mornings" required><div class="modal-actions"><button class="button button-outline" value="cancel">Cancel</button><button class="button button-primary" id="save-collection">Create collection</button></div></form>
+    </dialog>
+    <dialog id="organize-dialog" class="modal">
+      <form method="dialog" id="organize-form"><div class="modal-top"><span class="modal-icon">▦</span><button class="icon-button" aria-label="Close">×</button></div><h2>Add to collections</h2><p>Choose where to keep this song.</p><div id="organize-choices" class="organize-choices"></div><div class="modal-actions"><button class="button button-outline" value="cancel">Cancel</button><button class="button button-primary" id="save-organize">Save</button></div></form>
+    </dialog>
+    <dialog id="about-dialog" class="modal">
+      <form method="dialog"><div class="modal-top"><span class="modal-icon">⌂</span><button class="icon-button" aria-label="Close">×</button></div><h2>Your local studio</h2><p>Your imported and generated audio is stored in this browser's IndexedDB. MusicNow does not upload your library. Generation requests are sent only to the API endpoint you configure on your own server.</p><div class="modal-actions"><button class="button button-primary">Got it</button></div></form>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
